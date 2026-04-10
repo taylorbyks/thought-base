@@ -1,0 +1,23 @@
+node_modules/
+out/
+dist/
+build/
+.vite/
+coverage/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
+*.swp
+
+# Electron
+release/
+*.app/

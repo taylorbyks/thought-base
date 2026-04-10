@@ -1,0 +1,30 @@
+{
+  "name": "thoughtbase",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Build and query per-project wikis with Claude Code. CLI + MCP server.",
+  "type": "module",
+  "bin": {
+    "tb": "./bin/tb",
+    "thoughtbase-mcp": "./bin/thoughtbase-mcp"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/turndown": "^5.0.6",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "fastest-levenshtein": "^1.0.16",
+    "mammoth": "^1.12.0",
+    "pdf-parse": "^2.4.5",
+    "tsx": "^4.19.2",
+    "turndown": "^7.2.4"
+  }
+}
