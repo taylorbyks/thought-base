@@ -1,0 +1,35 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LightweightParser } from "./lightweight.js";
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "tb-parser-"));
+});
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("LightweightParser", () => {
+  it("parses a markdown file to plain text preserving its body", async () => {
+    const path = join(dir, "note.md");
+    const body = "# Hello\n\nThis is a note about **Popper**.";
+    await writeFile(path, body, "utf8");
+
+    const parser = new LightweightParser();
+    expect(parser.supports(path)).toBe(true);
+    const doc = await parser.parse(path);
+
+    expect(doc.format).toBe("markdown");
+    expect(doc.text).toContain("Hello");
+    expect(doc.text).toContain("Popper");
+    expect(doc.producedBy).toBe("lightweight");
+  });
+
+  it("does not claim support for unknown extensions", () => {
+    const parser = new LightweightParser();
+    expect(parser.supports("/tmp/mystery.xyz")).toBe(false);
+  });
+});
