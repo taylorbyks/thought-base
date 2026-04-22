@@ -1,0 +1,15 @@
+#!/usr/bin/env node
+// Launcher for the ThoughtBase MCP server. Resolves its own symlink so it
+// works after `npm link`, and spawns tsx from the project's node_modules.
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { spawn } from "node:child_process";
+
+const self = realpathSync(fileURLToPath(import.meta.url));
+const root = dirname(dirname(self));
+const tsx = join(root, "node_modules", ".bin", "tsx");
+const entry = join(root, "src", "mcp", "index.ts");
+
+const child = spawn(tsx, [entry, ...process.argv.slice(2)], { stdio: "inherit" });
+child.on("exit", (code) => process.exit(code ?? 0));
