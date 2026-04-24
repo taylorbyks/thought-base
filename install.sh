@@ -1,0 +1,176 @@
+#!/bin/sh
+# ThoughtBase installer.
+# Usage:
+#   curl -fsSL https://raw.githubusercontent.com/<user>/thoughtbase/main/install.sh | sh
+#
+# Env overrides:
+#   THOUGHTBASE_REPO  git URL or local path to clone from (default: canonical GitHub)
+#   THOUGHTBASE_DIR   install dir (default: $HOME/.local/share/thoughtbase)
+#   THOUGHTBASE_BIN   bin symlink dir (default: $HOME/.local/bin)
+#
+# Re-run to update — it git-pulls and reinstalls in place.
+
+set -eu
+
+THOUGHTBASE_REPO="${THOUGHTBASE_REPO:-https://github.com/taylor/thoughtbase.git}"
+THOUGHTBASE_DIR="${THOUGHTBASE_DIR:-$HOME/.local/share/thoughtbase}"
+THOUGHTBASE_BIN="${THOUGHTBASE_BIN:-$HOME/.local/bin}"
+
+# --- output helpers -------------------------------------------------------
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  BOLD=$(printf '\033[1m')
+  DIM=$(printf '\033[2m')
+  GREEN=$(printf '\033[32m')
+  YELLOW=$(printf '\033[33m')
+  RED=$(printf '\033[31m')
+  RESET=$(printf '\033[0m')
+else
+  BOLD=""; DIM=""; GREEN=""; YELLOW=""; RED=""; RESET=""
+fi
+say()  { printf '%s\n' "$*"; }
+step() { printf '%s→%s %s\n' "$BOLD" "$RESET" "$*"; }
+ok()   { printf '%s✓%s %s\n' "$GREEN" "$RESET" "$*"; }
+warn() { printf '%s!%s %s\n' "$YELLOW" "$RESET" "$*" >&2; }
+die()  { printf '%s✗%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
+
+# --- prereq checks --------------------------------------------------------
+say ""
+say "${BOLD}ThoughtBase installer${RESET}"
+say "${DIM}  repo:    $THOUGHTBASE_REPO${RESET}"
+say "${DIM}  install: $THOUGHTBASE_DIR${RESET}"
+say "${DIM}  bin:     $THOUGHTBASE_BIN${RESET}"
+say ""
+
+command -v git  >/dev/null 2>&1 || die "git is required. Install it and re-run."
+command -v node >/dev/null 2>&1 || die "Node.js >=20 is required. https://nodejs.org"
+command -v npm  >/dev/null 2>&1 || die "npm is required (ships with Node.js)."
+
+NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+[ "$NODE_MAJOR" -ge 20 ] || die "Node >=20 required (found $(node --version))."
+
+if ! command -v claude >/dev/null 2>&1; then
+  warn "claude CLI not found — ThoughtBase needs it for LLM calls."
+  warn "  install: https://claude.com/claude-code"
+  warn "  proceeding; MCP registration will be skipped."
+fi
+
+# --- fetch source (clone OR rsync) ---------------------------------------
+# Remote URLs use git clone; local paths use rsync so we don't require an
+# initial commit (useful for dev-loop installs pointing at a working copy).
+case "$THOUGHTBASE_REPO" in
+  http://*|https://*|git@*|ssh://*|git://*)
+    IS_LOCAL=0 ;;
+  *)
+    IS_LOCAL=1 ;;
+esac
+
+if [ "$IS_LOCAL" -eq 1 ]; then
+  [ -d "$THOUGHTBASE_REPO" ] || die "local source $THOUGHTBASE_REPO does not exist"
+  step "copying from $THOUGHTBASE_REPO"
+  mkdir -p "$THOUGHTBASE_DIR"
+  if command -v rsync >/dev/null 2>&1; then
+    rsync -a --delete \
+      --exclude='node_modules/' --exclude='.git/' \
+      --exclude='.thoughtbase/' --exclude='out/' --exclude='dist/' \
+      "$THOUGHTBASE_REPO/" "$THOUGHTBASE_DIR/" \
+      || die "rsync from $THOUGHTBASE_REPO failed"
+  else
+    # POSIX fallback: nuke and tar-pipe (slower, but portable).
+    rm -rf "$THOUGHTBASE_DIR"
+    mkdir -p "$THOUGHTBASE_DIR"
+    (cd "$THOUGHTBASE_REPO" && \
+      find . -type d \( -name node_modules -o -name .git -o -name .thoughtbase -o -name out -o -name dist \) -prune -o -print | \
+      cpio -pdm "$THOUGHTBASE_DIR" >/dev/null 2>&1) \
+      || die "copy from $THOUGHTBASE_REPO failed"
+  fi
+elif [ -d "$THOUGHTBASE_DIR/.git" ]; then
+  step "updating existing install"
+  git -C "$THOUGHTBASE_DIR" fetch --depth 1 origin HEAD >/dev/null 2>&1 || \
+    git -C "$THOUGHTBASE_DIR" fetch >/dev/null 2>&1
+  git -C "$THOUGHTBASE_DIR" reset --hard FETCH_HEAD >/dev/null 2>&1 || \
+    git -C "$THOUGHTBASE_DIR" pull --ff-only >/dev/null 2>&1 || \
+    warn "could not fast-forward $THOUGHTBASE_DIR — continuing with existing checkout"
+else
+  step "cloning into $THOUGHTBASE_DIR"
+  mkdir -p "$(dirname "$THOUGHTBASE_DIR")"
+  git clone --depth 1 "$THOUGHTBASE_REPO" "$THOUGHTBASE_DIR" >/dev/null 2>&1 \
+    || die "git clone failed. Is $THOUGHTBASE_REPO reachable?"
+fi
+
+# --- npm install ----------------------------------------------------------
+step "installing dependencies (npm install --omit=dev)"
+(cd "$THOUGHTBASE_DIR" && npm install --omit=dev --silent 2>/dev/null) \
+  || (cd "$THOUGHTBASE_DIR" && npm install --omit=dev) \
+  || die "npm install failed."
+
+# --- link bins ------------------------------------------------------------
+mkdir -p "$THOUGHTBASE_BIN"
+ln -sf "$THOUGHTBASE_DIR/bin/tb"              "$THOUGHTBASE_BIN/tb"
+ln -sf "$THOUGHTBASE_DIR/bin/thoughtbase-mcp" "$THOUGHTBASE_BIN/thoughtbase-mcp"
+ok "linked tb + thoughtbase-mcp → $THOUGHTBASE_BIN"
+
+# --- PATH hint ------------------------------------------------------------
+case ":${PATH-}:" in
+  *":$THOUGHTBASE_BIN:"*) : ;;
+  *)
+    warn "$THOUGHTBASE_BIN is not on your PATH."
+    warn "  add this to your shell rc (~/.zshrc or ~/.bashrc):"
+    warn "    export PATH=\"$THOUGHTBASE_BIN:\$PATH\""
+    ;;
+esac
+
+# --- graphify (optional) --------------------------------------------------
+step "installing graphify (optional — for graph visualization)"
+GRAPHIFY_INSTALLER=""
+if command -v uv >/dev/null 2>&1; then
+  GRAPHIFY_INSTALLER="uv tool install graphifyy"
+elif command -v pipx >/dev/null 2>&1; then
+  GRAPHIFY_INSTALLER="pipx install graphifyy"
+fi
+
+if [ -n "$GRAPHIFY_INSTALLER" ]; then
+  $GRAPHIFY_INSTALLER >/dev/null 2>&1 || warn "graphify install failed — skipping"
+  if command -v graphify >/dev/null 2>&1; then
+    graphify install >/dev/null 2>&1 && ok "graphify skill registered" \
+      || warn "graphify install (skill registration) failed"
+  fi
+else
+  warn "neither uv nor pipx found — skipping graphify install."
+  warn "  later: \`uv tool install graphifyy && graphify install\`"
+fi
+
+# --- MCP registration -----------------------------------------------------
+if command -v claude >/dev/null 2>&1; then
+  if claude mcp list 2>/dev/null | grep -q '^thoughtbase\b'; then
+    ok "MCP 'thoughtbase' already registered with claude"
+  else
+    step "registering MCP with claude"
+    claude mcp add thoughtbase "$THOUGHTBASE_BIN/thoughtbase-mcp" >/dev/null 2>&1 \
+      && ok "MCP 'thoughtbase' registered" \
+      || warn "could not register MCP automatically — run manually:"
+    command -v claude >/dev/null 2>&1 || \
+      warn "  claude mcp add thoughtbase $THOUGHTBASE_BIN/thoughtbase-mcp"
+  fi
+fi
+
+# --- getting-started blurb -----------------------------------------------
+cat <<EOF
+
+${GREEN}✓${RESET} ${BOLD}ThoughtBase installed.${RESET}
+
+Try it:
+  ${DIM}# in any folder with markdown / PDFs / .docx${RESET}
+  cd ~/your-notes
+  tb build                 ${DIM}# writes .thoughtbase/wiki/ + auto-runs graphify${RESET}
+  tb ask "what's in here?"
+  tb status
+
+Inside Claude Code, three MCP tools are available from any folder under a vault:
+  ${BOLD}read_wiki${RESET}, ${BOLD}list_wiki${RESET}, ${BOLD}search_wiki${RESET}
+
+More:   tb help
+Update: re-run this installer (idempotent).
+Uninstall:
+  rm -rf "$THOUGHTBASE_DIR" "$THOUGHTBASE_BIN/tb" "$THOUGHTBASE_BIN/thoughtbase-mcp"
+  claude mcp remove thoughtbase 2>/dev/null || true
+EOF
