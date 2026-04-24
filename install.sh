@@ -1,7 +1,7 @@
 #!/bin/sh
 # ThoughtBase installer.
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/<user>/thoughtbase/main/install.sh | sh
+#   curl -fsSL https://github.com/taylorbyks/thought-base/releases/latest/download/install.sh | sh
 #
 # Env overrides:
 #   THOUGHTBASE_REPO  git URL or local path to clone from (default: canonical GitHub)
@@ -12,7 +12,7 @@
 
 set -eu
 
-THOUGHTBASE_REPO="${THOUGHTBASE_REPO:-https://github.com/taylor/thoughtbase.git}"
+THOUGHTBASE_REPO="${THOUGHTBASE_REPO:-https://github.com/taylorbyks/thought-base.git}"
 THOUGHTBASE_DIR="${THOUGHTBASE_DIR:-$HOME/.local/share/thoughtbase}"
 THOUGHTBASE_BIN="${THOUGHTBASE_BIN:-$HOME/.local/bin}"
 
