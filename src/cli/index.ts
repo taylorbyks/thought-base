@@ -19,6 +19,11 @@ import { readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { BuildRunner, type BuildEvent } from "../core/pipeline/build.js";
 import { ClaudeCliProvider } from "../core/llm/claude-cli.js";
+import { GlmProvider, GlmQuotaError } from "../core/llm/glm.js";
+import { CompositeProvider } from "../core/llm/composite.js";
+import type { LLMProvider } from "../core/llm/provider.js";
+import { isDoclingAvailable } from "../core/parsing/docling.js";
+import { ParserChain } from "../core/parsing/chain.js";
 import { searchVault } from "../mcp/search.js";
 import { resolveInsideVault } from "../mcp/sandbox.js";
 import { HashStore } from "../core/state/hash-store.js";
@@ -28,6 +33,12 @@ import { vaultPaths } from "../core/state/paths.js";
 import { discoverVault, vaultForSource } from "../core/state/vault.js";
 import { runGraphify, graphifyInstallHint } from "./graphify.js";
 import { Spinner, BUILD_PHRASES, GRAPHIFY_PHRASES } from "./spinner.js";
+import { loadDotenv } from "./dotenv.js";
+
+// Auto-load <cwd>/.env at process start so users' GLM_API_KEY etc. take
+// effect without `export`. Shell env always wins (loadDotenv() never
+// overwrites already-set vars).
+const envSource = loadDotenv();
 
 async function main(): Promise<void> {
   const [, , cmd, ...rest] = process.argv;
@@ -47,6 +58,9 @@ async function main(): Promise<void> {
         break;
       case "status":
         await cmdStatus(rest);
+        break;
+      case "providers":
+        await cmdProviders(rest);
         break;
       case "version":
       case "--version":
@@ -85,6 +99,7 @@ Usage:
   tb search <query>          Full-text search the wiki.
   tb read <vault-path>       Print a file from .thoughtbase/wiki/ (sandboxed).
   tb status                  Stats for the nearest .thoughtbase/ above cwd.
+  tb providers               Show which LLM/parser is active and what env is loaded.
   tb version | tb help
 
 MCP server:
@@ -128,9 +143,42 @@ async function cmdBuild(args: string[]): Promise<void> {
   const indexEverything = flags["index-everything"] === true;
   const skipGraph = flags["no-graph"] === true;
 
-  process.stderr.write(`building wiki for ${sourceDir}\n  → vault: ${vaultRoot}\n\n`);
+  // Compose providers: GLM for tier-1 JSON work if GLM_API_KEY is set,
+  // Claude for authoring / Ask in all cases. Falls back to all-Claude when
+  // no GLM key is present, preserving legacy behaviour.
+  const claude = new ClaudeCliProvider({ vaultRoot });
+  const glmKey = process.env.GLM_API_KEY;
+  let provider: LLMProvider;
+  let ingestBackendLabel: string;
+  if (glmKey) {
+    const model = process.env.GLM_MODEL ?? "glm-4.7";
+    const glm = new GlmProvider({
+      apiKey: glmKey,
+      baseURL: process.env.GLM_BASE_URL ?? "https://open.bigmodel.cn/api/paas/v4",
+      model,
+    });
+    provider = new CompositeProvider({ tier1: glm, tier2: claude });
+    ingestBackendLabel = `GLM (${model})`;
+  } else {
+    provider = claude;
+    ingestBackendLabel = "Claude (set GLM_API_KEY to offload tier-1)";
+  }
 
-  const provider = new ClaudeCliProvider({ vaultRoot });
+  const doclingOn = await isDoclingAvailable();
+  const parserLabel = doclingOn ? "docling + lightweight" : "lightweight";
+
+  process.stderr.write(
+    `building wiki for ${sourceDir}\n` +
+      `  → vault:     ${vaultRoot}\n` +
+      `  → ingest:    ${ingestBackendLabel}\n` +
+      `  → authoring: Claude (claude -p)\n` +
+      `  → parser:    ${parserLabel}\n` +
+      (envSource.path && envSource.loaded.length > 0
+        ? `  → env:       loaded ${envSource.loaded.length} var(s) from ${envSource.path}\n`
+        : "") +
+      "\n",
+  );
+
   const runner = new BuildRunner();
   const spinner = new Spinner();
   process.on("SIGINT", () => {
@@ -139,13 +187,31 @@ async function cmdBuild(args: string[]): Promise<void> {
   });
 
   const start = Date.now();
-  const result = await runner.run({
-    sourceDir,
-    vaultRoot,
-    provider,
-    indexEverything,
-    onProgress: (e) => printBuildEvent(e, spinner),
-  });
+  let result;
+  try {
+    result = await runner.run({
+      sourceDir,
+      vaultRoot,
+      provider,
+      indexEverything,
+      onProgress: (e) => printBuildEvent(e, spinner),
+    });
+  } catch (err) {
+    spinner.stop();
+    if (err instanceof GlmQuotaError) {
+      process.stderr.write(
+        `\nGLM quota exhausted — aborting build.\n  ${err.message}\n\n` +
+          `Quick fix: comment out GLM_API_KEY in your .env to fall back to Claude for ingestion:\n` +
+          `  sed -i '' 's/^GLM_API_KEY=/# GLM_API_KEY=/' "${envSource.path ?? sourceDir + "/.env"}"\n` +
+          `  tb build\n\n` +
+          `Or top up at https://bigmodel.cn / your z.ai dashboard, then re-run.\n` +
+          `Already-ingested files are persisted; the rebuild will pick up where this run stopped.\n`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+    throw err;
+  }
   spinner.stop();
   const secs = ((Date.now() - start) / 1000).toFixed(1);
 
@@ -268,6 +334,49 @@ async function cmdRead(args: string[]): Promise<void> {
   const abs = resolveInsideVault(vaultRoot, path);
   const text = await readFile(abs, "utf8");
   process.stdout.write(text.endsWith("\n") ? text : text + "\n");
+}
+
+async function cmdProviders(_args: string[]): Promise<void> {
+  // Read-only inspection — no provider construction beyond what we need
+  // to produce display labels. Same routing logic as cmdBuild so the user
+  // sees exactly what a future `tb build` would do.
+  const glmKey = process.env.GLM_API_KEY;
+  const glmModel = process.env.GLM_MODEL ?? "glm-4.7";
+  const glmBaseURL = process.env.GLM_BASE_URL ?? "https://open.bigmodel.cn/api/paas/v4";
+
+  const ingestLabel = glmKey
+    ? `GLM (${glmModel})`
+    : "Claude (set GLM_API_KEY to offload tier-1)";
+  const authoringLabel = "Claude (claude -p)";
+
+  const doclingOn = await isDoclingAvailable();
+  const parserLabel = doclingOn
+    ? "docling + lightweight (docling detected)"
+    : "lightweight (install `docling` for structure-aware PDF/DOCX)";
+
+  // env source — either ".env" (loaded) or "shell only".
+  const envHint =
+    envSource.path && envSource.loaded.length > 0
+      ? `${envSource.loaded.length} var(s) loaded from ${envSource.path}`
+      : "shell env only (no .env loaded)";
+
+  // Mask the API key — show the last 4 chars only. Anything else is leaky.
+  const mask = (v: string | undefined): string =>
+    v === undefined
+      ? "unset"
+      : `set (last 4: ${v.slice(-4)})`;
+
+  process.stdout.write(
+    `ingest:    ${ingestLabel}\n` +
+      `authoring: ${authoringLabel}\n` +
+      `parser:    ${parserLabel}\n` +
+      `\n` +
+      `env: ${envHint}\n` +
+      `  GLM_API_KEY    ${mask(process.env.GLM_API_KEY)}\n` +
+      `  GLM_MODEL      ${process.env.GLM_MODEL ?? `(default: ${glmModel})`}\n` +
+      `  GLM_BASE_URL   ${process.env.GLM_BASE_URL ?? `(default: ${glmBaseURL})`}\n` +
+      `  TB_VAULT_ROOT  ${process.env.TB_VAULT_ROOT ?? "unset"}\n`,
+  );
 }
 
 async function cmdStatus(_args: string[]): Promise<void> {
