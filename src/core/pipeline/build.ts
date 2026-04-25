@@ -2,7 +2,8 @@ import { mkdir, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { IngestService, type IngestResult } from "./ingest.js";
-import { LightweightParser } from "../parsing/lightweight.js";
+import { ParserChain } from "../parsing/chain.js";
+import type { DocumentParser } from "../parsing/parser.js";
 import { HashStore } from "../state/hash-store.js";
 import { FileEntityStore } from "../entities/file-store.js";
 import { FailedJobsLog } from "../state/failed-jobs.js";
@@ -15,11 +16,14 @@ import { IndexUpdater } from "../pages/index-updater.js";
 import { TopicAuthoringPass } from "../pages/topic-author.js";
 import { withRetry } from "../retry/retry.js";
 import type { LLMProvider } from "../llm/provider.js";
+import { GlmQuotaError } from "../llm/glm.js";
 
 export interface BuildOptions {
   sourceDir: string;
   vaultRoot: string; // .thoughtbase/
   provider: LLMProvider;
+  /** Override the parser. Default: ParserChain.auto() (Docling if available, then Lightweight). */
+  parser?: DocumentParser;
   onProgress?: (evt: BuildEvent) => void;
   indexEverything?: boolean;
 }
@@ -66,8 +70,9 @@ export class BuildRunner {
     const failedJobs = new FailedJobsLog(paths.failedJsonl);
     const settings = await new SettingsStore(paths.settingsJson).load();
 
+    const parser = opts.parser ?? (await ParserChain.auto());
     const ingest = new IngestService({
-      parser: new LightweightParser(),
+      parser,
       provider: opts.provider,
       entityStore,
       hashStore,
@@ -89,49 +94,82 @@ export class BuildRunner {
     let failed = 0;
     const touchedEntities = new Set<string>();
 
-    for (const file of files) {
-      let result: IngestResult;
-      try {
-        result = await withRetry(() => ingest.ingest(file));
-      } catch (err) {
-        failed++;
-        const msg = err instanceof Error ? err.message : String(err);
-        await failedJobs.record({
-          filePath: file,
-          jobType: "ingest",
-          errorMessage: msg,
-          retryCount: 3,
-        });
-        opts.onProgress?.({ kind: "ingest-failed", path: file, error: msg });
-        continue;
-      }
+    // Persist all three stores together — they reference the same source files
+    // and need to stay consistent (a hash without its entities is worse than
+    // a missing hash). Cheap for v1 scale; revisit if vaults grow huge.
+    const persistState = async () => {
+      await hashStore.save();
+      await entityStore.save();
+      await tagStore.save();
+    };
 
-      if (result.skipped) {
-        skipped++;
-        opts.onProgress?.({ kind: "skip", path: file, reason: result.skipped });
-        continue;
+    // SIGINT handler: flush state on Ctrl+C so partial progress isn't lost.
+    // Re-installs each build to capture the current closures.
+    const onSigint = () => {
+      void persistState().finally(() => process.exit(130));
+    };
+    process.once("SIGINT", onSigint);
+
+    try {
+      for (const file of files) {
+        let result: IngestResult;
+        try {
+          result = await withRetry(() => ingest.ingest(file));
+        } catch (err) {
+          // Quota errors don't recover — bail out fast with a clear message
+          // instead of repeating the same 429 across every remaining file.
+          if (err instanceof GlmQuotaError) {
+            await persistState();
+            throw err;
+          }
+          failed++;
+          const msg = err instanceof Error ? err.message : String(err);
+          await failedJobs.record({
+            filePath: file,
+            jobType: "ingest",
+            errorMessage: msg,
+            retryCount: 3,
+          });
+          opts.onProgress?.({ kind: "ingest-failed", path: file, error: msg });
+          continue;
+        }
+
+        if (result.skipped) {
+          skipped++;
+          opts.onProgress?.({ kind: "skip", path: file, reason: result.skipped });
+          continue;
+        }
+        ingested++;
+        opts.onProgress?.({
+          kind: "ingest",
+          path: file,
+          entities: result.entitiesTouched,
+          chunks: result.chunks,
+        });
+        for (const id of result.touchedEntityIds) touchedEntities.add(id);
+
+        // Per-file checkpoint: every successful ingest is durable on disk
+        // before we move on. A crash, Ctrl+C, quota error, or power loss
+        // can lose at most ONE file's worth of work. Re-runs skip the rest.
+        await persistState();
       }
-      ingested++;
-      opts.onProgress?.({
-        kind: "ingest",
-        path: file,
-        entities: result.entitiesTouched,
-        chunks: result.chunks,
-      });
-      for (const id of result.touchedEntityIds) touchedEntities.add(id);
+    } finally {
+      process.removeListener("SIGINT", onSigint);
     }
 
-    // Persist ingest state before any page authoring.
-    await hashStore.save();
-    await entityStore.save();
-    await tagStore.save();
+    // Final state flush before page authoring (defensive — per-file
+    // checkpoints in the loop above already cover the common case).
+    await persistState();
 
     let pagesAuthored = 0;
-    for (const entityId of touchedEntities) {
-      const entity = await entityStore.getById(entityId);
-      if (!entity) continue;
-      const distinctFiles = await entityStore.distinctFileCount(entityId);
-      const hasPrimary = await entityStore.hasPrimarySubject(entityId);
+
+    // Author one entity's page. Returns true if work was actually attempted
+    // (used to track when to checkpoint state). Failures are recorded but
+    // not re-thrown — except quota errors which abort.
+    const authorOne = async (entity: Awaited<ReturnType<typeof entityStore.getById>>) => {
+      if (!entity) return;
+      const distinctFiles = await entityStore.distinctFileCount(entity.id);
+      const hasPrimary = await entityStore.hasPrimarySubject(entity.id);
       const slug = slugify(entity.name);
       const pagePath = join(paths.wikiConcepts, `${slug}.md`);
       const decision = shouldCreatePage({
@@ -139,7 +177,7 @@ export class BuildRunner {
         anyPrimarySubject: hasPrimary,
         pageExists: existsSync(pagePath),
       });
-      if (decision === "none") continue;
+      if (decision === "none") return;
 
       try {
         const out = await withRetry(() =>
@@ -157,6 +195,7 @@ export class BuildRunner {
         indexUpdater.enqueue(dirname(out.path));
         opts.onProgress?.({ kind: "page", title: entity.name, path: out.path });
       } catch (err) {
+        if (err instanceof GlmQuotaError) throw err;
         const msg = err instanceof Error ? err.message : String(err);
         await failedJobs.record({
           filePath: pagePath,
@@ -165,6 +204,30 @@ export class BuildRunner {
           retryCount: 3,
         });
         opts.onProgress?.({ kind: "page-failed", title: entity.name, error: msg });
+      }
+    };
+
+    // Pass 1: author pages for entities touched in this build (the normal
+    // path — fresh ingests trigger fresh page work).
+    for (const entityId of touchedEntities) {
+      await authorOne(await entityStore.getById(entityId));
+    }
+
+    // Pass 2 (self-heal): catch entities that meet the trigger but have no
+    // page on disk — usually because a prior run hit a timeout, quota error,
+    // or Ctrl+C between hashStore.set() and pageWriter completing. We don't
+    // re-author entities whose page already exists (idempotent), and we
+    // explicitly skip ones touched in pass 1 (already attempted).
+    const ENTITY_TYPES = ["person", "concept", "technology", "project", "organization", "work"] as const;
+    for (const type of ENTITY_TYPES) {
+      const all = await entityStore.allOfType(type);
+      for (const entity of all) {
+        if (touchedEntities.has(entity.id)) continue;
+        const slug = slugify(entity.name);
+        const pagePath = join(paths.wikiConcepts, `${slug}.md`);
+        if (existsSync(pagePath)) continue; // page is fine, skip
+        // Falls through to authorOne which re-checks the trigger.
+        await authorOne(entity);
       }
     }
 

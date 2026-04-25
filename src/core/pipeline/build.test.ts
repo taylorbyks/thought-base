@@ -110,6 +110,71 @@ describe("BuildRunner", () => {
     expect((provider.extractEntities as ReturnType<typeof vi.fn>).mock.calls.length).toBe(extractCallsAfterFirst);
   });
 
+  it("self-heals: re-runs author pass for entities whose page is missing on disk, even when no source changed", async () => {
+    // Simulate the real-world scenario the user hit:
+    // 1. First build ingests files and authors most pages, but `writeWikiPage`
+    //    fails for one entity (e.g. claude -p timed out).
+    // 2. Second build sees the source files unchanged (hash skip) — without
+    //    self-heal, the failed page would never be retried.
+
+    await writeFile(join(sourceDir, "popper.md"), "MARKER_POPPER\nKarl Popper writes.");
+    const vaultRoot = join(sourceDir, ".thoughtbase");
+
+    // Provider whose writeWikiPage fails for the entire first run (so the
+    // outer withRetry gives up), then succeeds on the second run's call.
+    // withRetry default is 3 attempts, so we fail attempts 1-3 and succeed
+    // from attempt 4 onward.
+    let pageCalls = 0;
+    const provider: LLMProvider = {
+      name: "stub",
+      extractEntities: vi.fn(async () => ({
+        entities: [
+          {
+            name: "Karl Popper",
+            type: "person",
+            contextSnippet: "Popper",
+            isPrimarySubject: true,
+          },
+        ],
+        summary: "s",
+        tags: [],
+      })),
+      summarizeChunk: vi.fn(),
+      classifyTags: vi.fn(),
+      writeWikiPage: vi.fn(async (draft) => {
+        pageCalls++;
+        if (pageCalls <= 3) {
+          throw new Error(`simulated timeout, attempt ${pageCalls}`);
+        }
+        return `# ${draft.title}\n\nRecovered body.`;
+      }),
+      writeTopicPage: vi.fn(async () => "topic"),
+      decideMerge: vi.fn(),
+      answerQuestion: vi.fn(),
+      updateIndex: vi.fn(async () => "- stub\n"),
+      deepInsight: vi.fn(),
+    } as unknown as LLMProvider;
+
+    const runner = new BuildRunner();
+
+    // First run: ingest succeeds, page authoring fails.
+    const first = await runner.run({ sourceDir, vaultRoot, provider });
+    expect(first.ingested).toBe(1);
+    expect(first.pagesAuthored).toBe(0); // page failed
+    const pagePath = join(vaultRoot, "wiki", "concepts", "karl-popper.md");
+    await expect(access(pagePath)).rejects.toThrow(); // missing on disk
+
+    // Second run: source unchanged → ingest skips. Self-heal MUST notice the
+    // missing page and retry pageWriter for the still-pending entity.
+    const second = await runner.run({ sourceDir, vaultRoot, provider });
+    expect(second.skipped).toBe(1);
+    expect(second.ingested).toBe(0);
+    expect(second.pagesAuthored).toBe(1); // self-healed
+    await expect(access(pagePath)).resolves.toBeUndefined();
+    const body = await readFile(pagePath, "utf8");
+    expect(body).toContain("Recovered body.");
+  });
+
   it("never walks into the vault dir (avoids self-ingesting the wiki)", async () => {
     await writeFile(join(sourceDir, "real.md"), "MARKER_POPPER\nreal source file");
     const vaultRoot = join(sourceDir, ".thoughtbase");
