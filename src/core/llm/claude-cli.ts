@@ -88,7 +88,12 @@ export class ClaudeCliProvider implements LLMProvider {
   constructor(opts: ClaudeCliOptions) {
     this.exec = opts.exec ?? defaultClaudeExec;
     this.vaultRoot = opts.vaultRoot;
-    this.timeoutMs = opts.defaultTimeoutMs ?? 120_000;
+    // Long-form page authoring on dense source material (legal briefs,
+    // research papers) regularly takes >120s. 300s is a safer default;
+    // override via TB_CLAUDE_TIMEOUT_MS for very long agent loops.
+    this.timeoutMs =
+      opts.defaultTimeoutMs ??
+      (process.env.TB_CLAUDE_TIMEOUT_MS ? Number(process.env.TB_CLAUDE_TIMEOUT_MS) : 300_000);
   }
 
   async extractEntities(chunk: Chunk): Promise<EntityExtractionResult> {
