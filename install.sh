@@ -119,38 +119,48 @@ case ":${PATH-}:" in
     ;;
 esac
 
-# --- graphify (optional) --------------------------------------------------
-step "installing graphify (optional — for graph visualization)"
-GRAPHIFY_INSTALLER=""
-if command -v uv >/dev/null 2>&1; then
-  GRAPHIFY_INSTALLER="uv tool install graphifyy"
-elif command -v pipx >/dev/null 2>&1; then
-  GRAPHIFY_INSTALLER="pipx install graphifyy"
-fi
+# --- optional python tools (graphify + docling) ---------------------------
+PY_TOOL=""
+if command -v uv   >/dev/null 2>&1; then PY_TOOL="uv tool install"; fi
+[ -z "$PY_TOOL" ] && command -v pipx >/dev/null 2>&1 && PY_TOOL="pipx install"
 
-if [ -n "$GRAPHIFY_INSTALLER" ]; then
-  $GRAPHIFY_INSTALLER >/dev/null 2>&1 || warn "graphify install failed — skipping"
-  if command -v graphify >/dev/null 2>&1; then
-    graphify install >/dev/null 2>&1 && ok "graphify skill registered" \
-      || warn "graphify install (skill registration) failed"
+step "installing optional Python tools (graphify, docling)"
+if [ -n "$PY_TOOL" ]; then
+  $PY_TOOL graphifyy >/dev/null 2>&1 \
+    && { command -v graphify >/dev/null 2>&1 && graphify install >/dev/null 2>&1 && ok "graphify skill registered" \
+         || warn "graphify install (skill registration) failed"; } \
+    || warn "graphify install failed — skipping"
+
+  # Docling is optional — provides structure-aware PDF/DOCX parsing.
+  # ThoughtBase falls back to the bundled lightweight parser if Docling isn't present.
+  if [ "${THOUGHTBASE_SKIP_DOCLING:-}" = "1" ]; then
+    warn "skipping docling install (THOUGHTBASE_SKIP_DOCLING=1)"
+  else
+    $PY_TOOL docling >/dev/null 2>&1 && ok "docling installed (better PDF/DOCX parsing)" \
+      || warn "docling install failed — ThoughtBase will fall back to lightweight parser"
   fi
 else
-  warn "neither uv nor pipx found — skipping graphify install."
-  warn "  later: \`uv tool install graphifyy && graphify install\`"
+  warn "neither uv nor pipx found — skipping graphify + docling."
+  warn "  later: \`uv tool install graphifyy docling && graphify install\`"
 fi
 
 # --- MCP registration -----------------------------------------------------
+# We always re-register at --scope user so the MCP works in every project.
+# The default `claude mcp add` scope is `local`, which only registers the
+# server for the directory where this installer happens to run. Removing
+# any existing registration first makes re-runs idempotent regardless of
+# the previous scope (local / user / project).
 if command -v claude >/dev/null 2>&1; then
-  if claude mcp list 2>/dev/null | grep -q '^thoughtbase\b'; then
-    ok "MCP 'thoughtbase' already registered with claude"
-  else
-    step "registering MCP with claude"
-    claude mcp add thoughtbase "$THOUGHTBASE_BIN/thoughtbase-mcp" >/dev/null 2>&1 \
-      && ok "MCP 'thoughtbase' registered" \
-      || warn "could not register MCP automatically — run manually:"
-    command -v claude >/dev/null 2>&1 || \
-      warn "  claude mcp add thoughtbase $THOUGHTBASE_BIN/thoughtbase-mcp"
-  fi
+  step "registering MCP with claude (scope: user)"
+  claude mcp remove thoughtbase -s local   >/dev/null 2>&1 || true
+  claude mcp remove thoughtbase -s project >/dev/null 2>&1 || true
+  claude mcp remove thoughtbase -s user    >/dev/null 2>&1 || true
+  # Use the PATH-resolved name so the registration survives Node version
+  # switches (nvm, asdf) without re-pointing.
+  claude mcp add thoughtbase thoughtbase-mcp --scope user >/dev/null 2>&1 \
+    && ok "MCP 'thoughtbase' registered (user scope, all projects)" \
+    || warn "could not register MCP automatically — run manually:
+    claude mcp add thoughtbase thoughtbase-mcp --scope user"
 fi
 
 # --- getting-started blurb -----------------------------------------------
