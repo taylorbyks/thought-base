@@ -29,36 +29,65 @@ export function createThoughtBaseMcpServer(opts: McpServerOptions = {}): Server 
   const vaultRoot = opts.vaultRoot ?? discoverVault(cwd);
 
   const server = new Server(
-    { name: "thoughtbase", version: "0.0.1" },
-    { capabilities: { tools: {} } },
+    {
+      name: "thoughtbase",
+      version: "0.0.1",
+    },
+    {
+      capabilities: { tools: {} },
+      // Server-level instructions: surfaced to the model alongside tool
+      // schemas. This is the most reliable lever to bias Claude toward
+      // checking local notes BEFORE WebSearch / Grep / WebFetch.
+      instructions:
+        "ThoughtBase is the user's local knowledge wiki — markdown pages built " +
+        "from their own notes, papers, and documents. ALWAYS try `search_wiki` " +
+        "(or `list_wiki` for orientation) BEFORE WebSearch, WebFetch, or general " +
+        "web tools when the user asks about a name, topic, concept, project, " +
+        "person, paper, or anything that could plausibly be in their notes. " +
+        "If `search_wiki` returns hits, prefer those over the open web — they " +
+        "reflect what the user has personally curated. Only escalate to web " +
+        "search if the local wiki has nothing relevant or the user explicitly " +
+        "asks for external/recent information.",
+    },
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
       {
-        name: "read_wiki",
+        name: "search_wiki",
         description:
-          "Read a file from the ThoughtBase vault. Paths are relative to the vault root. " +
-          "Rejects paths that resolve outside the vault. Useful for reading concept pages, " +
-          "topic pages, and generated Q&A answers.",
+          "[USE FIRST when the user asks about any name / concept / topic / paper / project / person] " +
+          "Full-text search the user's local knowledge wiki. ALWAYS run this BEFORE " +
+          "WebSearch, WebFetch, or Grep — the user maintains personal notes, papers, and " +
+          "summaries here that may already cover the question. If hits exist, prefer them " +
+          "over web results unless the user explicitly asks for external/recent information. " +
+          "Returns matching lines with surrounding context.",
         inputSchema: {
           type: "object",
           properties: {
-            path: {
+            query: {
               type: "string",
               description:
-                'Path inside the vault, e.g. "wiki/index.md" or "wiki/concepts/karl-popper.md"',
+                "Case-insensitive substring to search for. Try the user's exact phrasing first; " +
+                "if no hits, try canonical or alternate spellings.",
+            },
+            max_hits: {
+              type: "number",
+              description: "Maximum hits to return. Default 50.",
+              default: 50,
             },
           },
-          required: ["path"],
+          required: ["query"],
         },
       },
       {
         name: "list_wiki",
         description:
-          "List files and subdirectories in the ThoughtBase vault. Paths are relative " +
-          'to the vault root. Use "wiki" to see the top-level TOC, "wiki/concepts" ' +
-          'for concept pages, etc.',
+          "List concept pages, topic pages, and directories in the user's local wiki. " +
+          "Use to orient yourself when the user asks 'what's in my notes about X' or to " +
+          "check whether a specific concept page already exists before suggesting one. " +
+          'Start with "wiki" for the top-level TOC, "wiki/concepts" for entity pages, ' +
+          '"wiki/topics" for thematic groupings.',
         inputSchema: {
           type: "object",
           properties: {
@@ -71,25 +100,22 @@ export function createThoughtBaseMcpServer(opts: McpServerOptions = {}): Server 
         },
       },
       {
-        name: "search_wiki",
+        name: "read_wiki",
         description:
-          "Case-insensitive full-text substring search over the ThoughtBase vault. " +
-          "Returns matching lines with surrounding context. Good for finding where a " +
-          "concept or entity is mentioned across the knowledge base.",
+          "Read the full text of a specific page from the user's local wiki. Use AFTER " +
+          "`search_wiki` or `list_wiki` to pull the full content of a relevant page. " +
+          'Paths are relative to the vault root, e.g. "wiki/concepts/karl-popper.md". ' +
+          "Rejects paths that resolve outside the vault.",
         inputSchema: {
           type: "object",
           properties: {
-            query: {
+            path: {
               type: "string",
-              description: "The substring to search for (case-insensitive).",
-            },
-            max_hits: {
-              type: "number",
-              description: "Maximum hits to return. Default 50.",
-              default: 50,
+              description:
+                'Path inside the vault, e.g. "wiki/index.md" or "wiki/concepts/karl-popper.md"',
             },
           },
-          required: ["query"],
+          required: ["path"],
         },
       },
     ],
