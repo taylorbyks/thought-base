@@ -78,6 +78,37 @@ tb help
 
 Set `TB_VAULT_ROOT=/path/to/.thoughtbase` to point `ask`, `search`, `read`, or `status` at a specific vault instead of walking up from the current directory.
 
+### Providers and parsers
+
+`tb build` prints its chosen backends at startup:
+
+```text
+→ ingest:    GLM (glm-4.7)     (or "Claude" if GLM_API_KEY is unset)
+→ authoring: claude
+→ parser:    docling + lightweight   (or "lightweight" on its own)
+```
+
+| Variable | Effect |
+| --- | --- |
+| `GLM_API_KEY` | When set, Tier 1 extraction (entities, summaries, tags) runs on GLM via Z.AI's OpenAI-compatible endpoint. Authoring and Ask still use Claude. |
+| `GLM_MODEL` | Override the GLM model. Default `glm-4.7` (cheap, fast, on most plans). Set `glm-5.1` for Z.AI's flagship if you have a 5.1 resource pack; `glm-4.6` is also supported. |
+| `GLM_BASE_URL` | Override the GLM endpoint. Default `https://open.bigmodel.cn/api/paas/v4`. |
+
+`docling` is auto-detected at build time; if `docling --version` works, the parser chain uses it first for PDFs, DOCX, HTML, and EPUB, falling back to the bundled lightweight parser on any error. Install it with `uv tool install docling` (or the `pipx` equivalent).
+
+`tb` auto-loads a `.env` file from the current directory at startup, so dropping `GLM_API_KEY=...` (and friends) into `<source-dir>/.env` is enough — no `export` required. Shell env always wins over `.env`. To inspect what's actually wired without running a build:
+
+```sh
+tb providers
+# →  ingest:    GLM (glm-5.1)
+#    authoring: Claude (claude -p)
+#    parser:    docling + lightweight (docling detected)
+#    env:       3 var(s) loaded from /path/.env
+#    GLM_API_KEY    set (last 4: jDtj)
+#    GLM_MODEL      glm-5.1
+#    ...
+```
+
 ## What It Builds
 
 ```text
