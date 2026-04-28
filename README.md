@@ -15,17 +15,11 @@ The wiki lives inside your project at `.thoughtbase/`. You can commit it, ignore
 curl -fsSL https://raw.githubusercontent.com/taylorbyks/thought-base/main/install.sh | sh
 ```
 
-The installer:
+The installer downloads a self-contained binary for your platform (macOS arm64/x64, Linux x64/arm64), drops `tb` and `thoughtbase-mcp` into `~/.local/bin`, and registers the MCP with Claude Code.
 
-- Clones ThoughtBase into `~/.local/share/thoughtbase`.
-- Links `tb` and `thoughtbase-mcp` into `~/.local/bin`.
-- Runs `npm install --omit=dev`.
-- Registers the MCP server with Claude Code when `claude` is available.
-- Installs Graphify when `uv` or `pipx` is available.
+**No Node.js, no npm, no git, no Homebrew required** — the binary bundles its runtime. Re-running the installer fetches the latest release.
 
-Re-run the same command to update an existing install.
-
-If `~/.local/bin` is not on your `PATH`, add this to your shell config:
+If `~/.local/bin` is not on your `PATH`, add this to your shell rc:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -33,12 +27,25 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ### Requirements
 
-- Node.js 20 or newer.
-- macOS or Linux.
-- Git and npm.
-- Claude Code CLI on `PATH` for build and ask flows.
+- macOS (arm64 or x86_64) or Linux (x86_64 or aarch64).
+- **Claude Code CLI** on `PATH` for `tb build` and `tb ask`. Install from [claude.com/claude-code](https://claude.com/claude-code).
+- *(Optional)* `uv` or `pipx` for Graphify graph visualization. Skipped automatically if missing.
 
 ThoughtBase shells out to `claude -p`; it does not use an Anthropic API key directly.
+
+### Install from source (contributors)
+
+```sh
+git clone https://github.com/taylorbyks/thought-base.git && cd thought-base
+npm install
+npm link
+```
+
+Or build a binary locally:
+
+```sh
+npm run build:release:local      # → dist/darwin-arm64/{tb,thoughtbase-mcp}
+```
 
 ## Quick Start
 
