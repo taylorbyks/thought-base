@@ -1,0 +1,81 @@
+name: release
+
+# Builds self-contained Bun-compiled binaries for tb + thoughtbase-mcp on
+# every pushed tag (v*.*.*). Attaches the per-platform tarballs to the
+# matching GitHub Release so `install.sh` can curl them.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest    # Apple Silicon
+            target: darwin-arm64
+            bun_target: bun-darwin-arm64
+          - os: macos-13        # Intel macs (last GHA runner with x86_64)
+            target: darwin-x64
+            bun_target: bun-darwin-x64
+          - os: ubuntu-latest
+            target: linux-x64
+            bun_target: bun-linux-x64-modern
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            bun_target: bun-linux-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: install deps (production only)
+        run: bun install --frozen-lockfile
+      - name: regenerate inlined assets
+        run: bun run scripts/inline-assets.ts
+      - name: build binaries
+        run: |
+          mkdir -p "dist/${{ matrix.target }}"
+          bun build --compile --target=${{ matrix.bun_target }} \
+            --minify --sourcemap=none \
+            src/cli/index.ts \
+            --outfile "dist/${{ matrix.target }}/tb"
+          bun build --compile --target=${{ matrix.bun_target }} \
+            --minify --sourcemap=none \
+            src/mcp/index.ts \
+            --outfile "dist/${{ matrix.target }}/thoughtbase-mcp"
+      - name: tarball
+        run: |
+          cd dist
+          tar czf "thoughtbase-${{ matrix.target }}.tar.gz" "${{ matrix.target }}"
+      - name: smoke test (skip on cross-arch)
+        if: matrix.target == 'linux-x64' || matrix.target == 'darwin-arm64' || matrix.target == 'linux-arm64'
+        run: |
+          ./dist/${{ matrix.target }}/tb version
+          ./dist/${{ matrix.target }}/tb help | head -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thoughtbase-${{ matrix.target }}
+          path: dist/thoughtbase-${{ matrix.target }}.tar.gz
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: list artifacts
+        run: ls -lh dist/
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.tar.gz
+          draft: false
+          generate_release_notes: true

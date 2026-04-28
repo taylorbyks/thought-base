@@ -21,3 +21,4 @@ coverage/
 # Electron
 release/
 *.app/
+dist/
