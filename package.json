@@ -11,7 +11,10 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "inline-assets": "tsx scripts/inline-assets.ts",
+    "build:release": "scripts/build-release.sh",
+    "build:release:local": "scripts/build-release.sh darwin-arm64"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

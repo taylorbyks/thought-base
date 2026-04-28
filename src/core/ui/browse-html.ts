@@ -1,8 +1,8 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { dirname, extname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { extname, join, relative } from "node:path";
 import { parseFrontmatter } from "../pages/frontmatter.js";
+import { BROWSE_TEMPLATE_HTML, MARKED_UMD } from "./_assets.generated.js";
 
 /**
  * Self-contained "browse the wiki" HTML generator.
@@ -17,15 +17,15 @@ export interface RenderBrowseInput {
   /** Absolute path to the wiki dir (e.g. `<vault>/wiki`). */
   wikiDir: string;
   /**
-   * Optional override for the marked UMD path (tests). Defaults to walking up
-   * from this module to `<package-root>/node_modules/marked/lib/marked.umd.js`.
+   * Optional override for the marked UMD source (tests). Defaults to the
+   * compiled-in constant from `_assets.generated.ts`.
    */
-  markedUmdPath?: string;
+  markedUmd?: string;
   /**
-   * Optional override for the template path (tests). Defaults to the bundled
-   * `browse-template.html` next to this file.
+   * Optional override for the template HTML (tests). Defaults to the
+   * compiled-in constant from `_assets.generated.ts`.
    */
-  templatePath?: string;
+  template?: string;
 }
 
 export interface BrowsePage {
@@ -44,8 +44,6 @@ interface BrowseData {
   generatedAt: string;
 }
 
-const moduleDir = dirname(fileURLToPath(import.meta.url));
-
 export async function renderBrowseHtml(input: RenderBrowseInput): Promise<string> {
   if (!existsSync(input.wikiDir)) {
     throw new Error(`renderBrowseHtml: wiki dir does not exist: ${input.wikiDir}`);
@@ -59,8 +57,8 @@ export async function renderBrowseHtml(input: RenderBrowseInput): Promise<string
     generatedAt: new Date().toISOString(),
   };
 
-  const template = await readFile(input.templatePath ?? defaultTemplatePath(), "utf8");
-  const markedSrc = await readFile(input.markedUmdPath ?? defaultMarkedUmdPath(), "utf8");
+  const template = input.template ?? BROWSE_TEMPLATE_HTML;
+  const markedSrc = input.markedUmd ?? MARKED_UMD;
 
   // We escape the closing tag inside JSON so it can't terminate our
   // <script> early. Belt-and-braces; JSON itself never contains </script>
@@ -71,30 +69,6 @@ export async function renderBrowseHtml(input: RenderBrowseInput): Promise<string
     `<script id="tb-data" type="application/json">${dataBlob}</script>`;
 
   return template.replace("<!--__TB_DATA__-->", inject);
-}
-
-function defaultTemplatePath(): string {
-  return resolve(moduleDir, "browse-template.html");
-}
-
-function defaultMarkedUmdPath(): string {
-  // <package-root>/node_modules/marked/lib/marked.umd.js. moduleDir is
-  // `<package>/src/core/ui` (or `<package>/dist/...` if compiled).
-  // Walk up until we find package.json, then descend into node_modules.
-  let dir = moduleDir;
-  for (let i = 0; i < 6; i++) {
-    if (existsSync(join(dir, "package.json"))) {
-      const candidate = join(dir, "node_modules", "marked", "lib", "marked.umd.js");
-      if (existsSync(candidate)) return candidate;
-    }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  throw new Error(
-    "renderBrowseHtml: could not locate marked UMD. Run `npm install` so node_modules/marked exists, " +
-      "or pass markedUmdPath explicitly.",
-  );
 }
 
 async function collectPages(wikiDir: string): Promise<BrowsePage[]> {
