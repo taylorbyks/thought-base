@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { LLMProvider, Chunk } from "../llm/provider.js";
 import type { EntityType } from "../entities/canonicalize.js";
+import { stripFrontmatter } from "./frontmatter.js";
 
 export interface WikiPageWriterOptions {
   router: LLMProvider;
@@ -103,9 +104,3 @@ function renderPage(input: {
   return `${frontmatter}${body}\n`;
 }
 
-function stripFrontmatter(md: string): string {
-  if (!md.startsWith("---")) return md;
-  const end = md.indexOf("\n---", 3);
-  if (end === -1) return md;
-  return md.slice(end + 4).replace(/^\n+/, "");
-}

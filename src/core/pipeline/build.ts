@@ -1,9 +1,10 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { IngestService, type IngestResult } from "./ingest.js";
 import { ParserChain } from "../parsing/chain.js";
 import type { DocumentParser } from "../parsing/parser.js";
+import { renderBrowseHtml } from "../ui/browse-html.js";
 import { HashStore } from "../state/hash-store.js";
 import { FileEntityStore } from "../entities/file-store.js";
 import { FailedJobsLog } from "../state/failed-jobs.js";
@@ -38,6 +39,8 @@ export type BuildEvent =
   | { kind: "topic"; tag: string; path: string }
   | { kind: "topic-failed"; tag: string; error: string }
   | { kind: "index"; directory: string }
+  | { kind: "browse"; path: string }
+  | { kind: "browse-failed"; error: string }
   | { kind: "done"; ingested: number; skipped: number; failed: number; pages: number; topics: number };
 
 export interface BuildResult {
@@ -269,6 +272,25 @@ export class BuildRunner {
           retryCount: 3,
         });
       }
+    }
+
+    // Self-contained browse.html — sidebar of pages + iframed graph. Always
+    // regenerated; cheap, deterministic, picks up any pages added by the
+    // self-heal pass. Failure is logged but doesn't fail the build.
+    try {
+      const html = await renderBrowseHtml({ wikiDir: paths.wiki });
+      const browsePath = join(paths.wiki, "browse.html");
+      await writeFile(browsePath, html, "utf8");
+      opts.onProgress?.({ kind: "browse", path: browsePath });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      opts.onProgress?.({ kind: "browse-failed", error: msg });
+      await failedJobs.record({
+        filePath: join(paths.wiki, "browse.html"),
+        jobType: "renderBrowseHtml",
+        errorMessage: msg,
+        retryCount: 0,
+      });
     }
 
     opts.onProgress?.({

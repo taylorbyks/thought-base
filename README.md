@@ -198,6 +198,28 @@ Skip Graphify for a run with:
 tb build --no-graph
 ```
 
+## Browse the wiki
+
+Every `tb build` writes a self-contained `<vault>/wiki/browse.html` you can double-click. It bundles all wiki page bodies inline (works offline, no server, copies to a thumb drive intact), with a sidebar of pages, a search box, a markdown-rendered reader, and the Graphify graph in an iframe on the right.
+
+```sh
+tb ui                # opens .thoughtbase/wiki/browse.html in your default browser
+```
+
+Layout:
+
+```text
+┌─────────────┬──────────────────────────┬──────────────────────────┐
+│ search…     │ # Karl Popper            │ ┌─ Graph ─────────────┐ │
+│             │                          │ │ (graphify iframe)    │ │
+│ wiki/       │ Austrian-British         │ │                      │ │
+│ concepts/   │ philosopher of science…  │ │   [vis.js graph]     │ │
+│ topics/     │                          │ │                      │ │
+└─────────────┴──────────────────────────┴──────────────────────────┘
+```
+
+`[[Wikilinks]]` resolve to other concept/topic pages via hash routing, so URLs stay stable. The graph pane collapses with the toggle button if you want a wider read.
+
 ## How Builds Work
 
 1. Walk the source folder and skip `.thoughtbase/`.

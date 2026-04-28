@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ThoughtBase Wiki</title>
+<style>
+  :root {
+    --bg: #0d0f12;
+    --surface: #14171c;
+    --border: #232831;
+    --text: #e2e6ea;
+    --muted: #8a93a3;
+    --accent: #9d8cff;
+    --link: #7fc8ff;
+    --code-bg: #1a1f27;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  a { color: var(--link); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a.broken { color: #f08080; cursor: help; }
+  /* Graph column is intentionally wider than the reader: vis.js needs room
+     so its sidebar (search + node info) doesn't squeeze out the network canvas. */
+  body { display: grid; grid-template-columns: 260px minmax(420px, 1fr) minmax(560px, 1.3fr); grid-template-rows: 100vh; }
+  body.right-collapsed { grid-template-columns: 260px 1fr 0; }
+  aside, main, section { overflow: auto; }
+  aside {
+    background: var(--surface); border-right: 1px solid var(--border); padding: 16px;
+  }
+  aside header { font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--muted); font-size: 11px; margin: 14px 0 6px; }
+  aside header:first-child { margin-top: 0; }
+  aside .group { margin-bottom: 6px; }
+  aside ul { list-style: none; padding: 0; margin: 0; }
+  aside li a {
+    display: block; padding: 4px 8px; border-radius: 4px;
+    color: var(--text); font-size: 13px; line-height: 1.4;
+    word-break: break-word;
+  }
+  aside li a:hover { background: rgba(255,255,255,0.04); text-decoration: none; }
+  aside li a.active { background: rgba(157,140,255,0.12); color: var(--accent); }
+  aside li.empty { color: var(--muted); padding: 4px 8px; font-style: italic; font-size: 12px; }
+  #search {
+    width: 100%; padding: 7px 10px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); font-size: 13px;
+    margin-bottom: 12px;
+  }
+  #search:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  main {
+    padding: 32px 48px; max-width: 100%;
+    background: var(--bg);
+  }
+  main .meta { color: var(--muted); font-size: 12px; margin: -10px 0 22px; }
+  main .meta span + span::before { content: " · "; }
+  main h1 { font-size: 26px; margin: 0 0 4px; }
+  main h2 { font-size: 18px; margin-top: 28px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+  main h3 { font-size: 15px; margin-top: 20px; }
+  main code { background: var(--code-bg); padding: 1px 5px; border-radius: 3px; font-size: 12.5px; }
+  main pre { background: var(--code-bg); padding: 12px; border-radius: 6px; overflow-x: auto; }
+  main pre code { padding: 0; background: transparent; }
+  main blockquote { border-left: 3px solid var(--border); padding-left: 14px; color: var(--muted); margin: 16px 0; }
+  main ul, main ol { padding-left: 22px; }
+  main hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0; }
+  section.graph {
+    border-left: 1px solid var(--border);
+    background: var(--surface);
+    display: flex; flex-direction: column;
+  }
+  section.graph header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 14px; border-bottom: 1px solid var(--border);
+    color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+  }
+  section.graph header .actions { display: flex; gap: 6px; }
+  section.graph header button, section.graph header a {
+    background: transparent; color: var(--muted); border: 1px solid var(--border);
+    border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 11px;
+    text-decoration: none;
+  }
+  section.graph header button:hover, section.graph header a:hover {
+    color: var(--text); border-color: var(--accent); text-decoration: none;
+  }
+  /* The graph host wraps the iframe inside the flex column. It has to be
+     `flex: 1; display: flex; min-height: 0` so the iframe inside can fill it
+     vertically. Without min-height:0, content default-min-content stops it
+     from shrinking below children, which then defeats flex distribution. */
+  #graph-host { flex: 1; display: flex; min-height: 0; }
+  /* Iframes default to 300×150; force them to fill the flex cell on both axes. */
+  section.graph iframe {
+    flex: 1; width: 100%; height: 100%;
+    border: 0; background: white; display: block;
+  }
+  section.graph .empty { padding: 32px 24px; color: var(--muted); font-size: 13px; }
+  #toggle-graph {
+    position: fixed; right: 14px; top: 12px; z-index: 10;
+    background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 12px;
+  }
+  body.right-collapsed #toggle-graph { right: 14px; }
+  .pill {
+    display: inline-block; background: rgba(157,140,255,0.12); color: var(--accent);
+    padding: 2px 7px; border-radius: 10px; font-size: 11px; margin-right: 4px;
+  }
+  .empty-state {
+    color: var(--muted); padding: 40px 16px; text-align: center; font-size: 13px;
+  }
+</style>
+</head>
+<body>
+<aside>
+  <input id="search" placeholder="Filter pages…" autocomplete="off" />
+  <div id="nav"></div>
+</aside>
+<main id="page">
+  <div class="empty-state">Select a page from the sidebar.</div>
+</main>
+<section class="graph">
+  <header>
+    <span>Graph</span>
+    <div class="actions">
+      <a id="graph-newtab" href="#" target="_blank" rel="noopener" title="Open the graph in a new tab (full size, full features)">↗ full</a>
+      <button id="toggle-graph" title="Collapse / expand the graph pane">⇋ collapse</button>
+    </div>
+  </header>
+  <div id="graph-host">
+    <div class="empty">Run <code>tb build</code> to generate the graph.</div>
+  </div>
+</section>
+
+<!--__TB_DATA__-->
+
+<script>
+(function () {
+  // --- bootstrap ----------------------------------------------------------
+  var dataNode = document.getElementById("tb-data");
+  if (!dataNode) {
+    document.getElementById("page").innerHTML =
+      '<div class="empty-state">No vault data found in this HTML. Re-run <code>tb build</code>.</div>';
+    return;
+  }
+  var data;
+  try { data = JSON.parse(dataNode.textContent); }
+  catch (e) {
+    document.getElementById("page").innerHTML =
+      '<div class="empty-state">Vault data could not be parsed: ' + e.message + '</div>';
+    return;
+  }
+
+  var pages = data.pages || [];
+  // bySlug allows wiki-link resolution + hash routing.
+  var bySlug = {};
+  pages.forEach(function (p) { bySlug[p.slug] = p; });
+
+  // --- renderer -----------------------------------------------------------
+  function renderMarkdown(md) {
+    if (window.marked && typeof marked.parse === "function") {
+      return marked.parse(md, { mangle: false, headerIds: false });
+    }
+    // Fallback: escape and wrap in <pre>. Should never hit unless marked failed.
+    return "<pre>" + md.replace(/[&<>]/g, function (c) {
+      return c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;";
+    }) + "</pre>";
+  }
+
+  // Resolve [[Wikilink]] → <a href="#slug">Wikilink</a>, marking unknown
+  // targets with class "broken" so the user sees what's missing.
+  function resolveWikilinks(html) {
+    return html.replace(/\[\[([^\]]+)\]\]/g, function (_, raw) {
+      var label = raw.trim();
+      var slug = slugify(label);
+      var target = bySlug[slug];
+      if (target) {
+        return '<a href="#' + encodeURIComponent(slug) + '">' + escapeHtml(label) + "</a>";
+      }
+      return '<a class="broken" title="No page for [[' + escapeHtml(label) + ']]">' +
+        escapeHtml(label) + "</a>";
+    });
+  }
+
+  function slugify(s) {
+    return s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-+|-+$/g, "").slice(0, 80);
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+    });
+  }
+
+  // --- sidebar ------------------------------------------------------------
+  function buildSidebar(filter) {
+    var groups = { concept: [], topic: [], index: [], qa: [] };
+    pages.forEach(function (p) {
+      if (filter && !match(p, filter)) return;
+      var bucket = groups[p.kind] || groups.concept;
+      bucket.push(p);
+    });
+    Object.keys(groups).forEach(function (k) {
+      groups[k].sort(function (a, b) { return a.title.localeCompare(b.title); });
+    });
+
+    var labels = { concept: "Concepts", topic: "Topics", index: "Indexes", qa: "Generated Q&A" };
+    var html = "";
+    ["index", "concept", "topic", "qa"].forEach(function (k) {
+      var items = groups[k];
+      if (!items.length) return;
+      html += '<div class="group"><header>' + labels[k] + " · " + items.length + "</header><ul>";
+      items.forEach(function (p) {
+        html += '<li><a href="#' + encodeURIComponent(p.slug) +
+          '" data-slug="' + escapeHtml(p.slug) + '">' + escapeHtml(p.title) + "</a></li>";
+      });
+      html += "</ul></div>";
+    });
+    if (!html) html = '<li class="empty">No pages match.</li>';
+    document.getElementById("nav").innerHTML = html;
+    highlightActive();
+  }
+
+  function match(p, filter) {
+    var f = filter.toLowerCase();
+    return p.title.toLowerCase().indexOf(f) >= 0 ||
+      p.body.toLowerCase().indexOf(f) >= 0;
+  }
+
+  function highlightActive() {
+    var slug = decodeURIComponent((location.hash || "").slice(1));
+    document.querySelectorAll("aside li a").forEach(function (a) {
+      a.classList.toggle("active", a.dataset.slug === slug);
+    });
+  }
+
+  // --- page render --------------------------------------------------------
+  function showPage(slug) {
+    var p = bySlug[slug];
+    var pane = document.getElementById("page");
+    if (!p) {
+      pane.innerHTML = '<div class="empty-state">No page for <code>' + escapeHtml(slug) +
+        "</code>. Pick another from the sidebar.</div>";
+      return;
+    }
+    var meta = [];
+    if (p.frontmatter && p.frontmatter.mentions_count != null) {
+      meta.push('<span>' + p.frontmatter.mentions_count + " mentions</span>");
+    }
+    if (p.frontmatter && p.frontmatter.last_updated) {
+      meta.push('<span>updated ' + p.frontmatter.last_updated.slice(0, 10) + "</span>");
+    }
+    if (p.kind === "topic" && Array.isArray(p.frontmatter && p.frontmatter.concepts)) {
+      meta.push('<span>' + p.frontmatter.concepts.length + " concepts</span>");
+    }
+    if (Array.isArray(p.frontmatter && p.frontmatter.source_files) && p.frontmatter.source_files.length) {
+      meta.push('<span>sources: ' + p.frontmatter.source_files.map(escapeHtml).join(", ") + "</span>");
+    }
+    var rendered = resolveWikilinks(renderMarkdown(p.body));
+    pane.innerHTML =
+      '<h1>' + escapeHtml(p.title) + "</h1>" +
+      (meta.length ? '<div class="meta">' + meta.join("") + "</div>" : "") +
+      rendered;
+    pane.scrollTop = 0;
+    highlightActive();
+  }
+
+  // --- graph pane ---------------------------------------------------------
+  // vis.js reads container dimensions at construction; if the iframe was
+  // narrow when graphify's HTML loaded, the network canvas can be 0px wide.
+  // After the iframe fires `load`, dispatch a resize inside it so vis.js
+  // re-measures and redraws. Same trick when the user un-collapses the pane.
+  var graphIframe = null;
+
+  function mountGraph() {
+    var host = document.getElementById("graph-host");
+    var newtab = document.getElementById("graph-newtab");
+    if (!data.graphPath) {
+      newtab.style.display = "none";
+      return;
+    }
+    newtab.href = data.graphPath;
+    host.innerHTML =
+      '<iframe id="graph-frame" src="' + escapeHtml(data.graphPath) + '"></iframe>';
+    graphIframe = document.getElementById("graph-frame");
+    graphIframe.addEventListener("load", forceGraphResize);
+  }
+
+  function forceGraphResize() {
+    if (!graphIframe || !graphIframe.contentWindow) return;
+    try {
+      // 1. Tell vis.js the canvas changed size.
+      graphIframe.contentWindow.dispatchEvent(new Event("resize"));
+      // 2. After vis.js processes the resize, ask it to zoom-to-extents.
+      //    `__tbNetwork` is exposed by graph-patch.ts at build time; absent
+      //    on un-patched files, in which case we silently fall back.
+      setTimeout(function () {
+        try {
+          var win = graphIframe.contentWindow;
+          win.dispatchEvent(new Event("resize"));
+          var net = win && win.__tbNetwork;
+          if (net && typeof net.fit === "function") {
+            net.fit({ animation: { duration: 300, easingFunction: "easeInOutQuad" } });
+          }
+        } catch (_) { /* cross-origin or unloaded — ignore */ }
+      }, 250);
+    } catch (_) { /* same-origin issue, can't help */ }
+  }
+
+  // --- routing ------------------------------------------------------------
+  function onHash() {
+    var slug = decodeURIComponent((location.hash || "").slice(1));
+    if (!slug) return;
+    showPage(slug);
+  }
+
+  document.getElementById("search").addEventListener("input", function (e) {
+    buildSidebar(e.target.value.trim());
+  });
+  document.getElementById("toggle-graph").addEventListener("click", function () {
+    var nowCollapsed = document.body.classList.toggle("right-collapsed");
+    // When un-collapsing, the graph column grows from 0 → wide; tell vis.js.
+    if (!nowCollapsed) setTimeout(forceGraphResize, 50);
+  });
+  // Window resize too (user resizes browser window).
+  window.addEventListener("resize", forceGraphResize);
+  window.addEventListener("hashchange", onHash);
+
+  // --- init ---------------------------------------------------------------
+  buildSidebar("");
+  mountGraph();
+  if (location.hash) {
+    onHash();
+  } else if (pages.length) {
+    // Default: prefer the wiki/index page, else the first concept.
+    var defaultPage =
+      pages.find(function (p) { return p.kind === "index" && p.slug === "index"; }) ||
+      pages.find(function (p) { return p.kind === "concept"; }) ||
+      pages[0];
+    if (defaultPage) location.hash = "#" + encodeURIComponent(defaultPage.slug);
+  }
+})();
+</script>
+</body>
+</html>

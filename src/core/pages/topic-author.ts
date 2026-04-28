@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import type { LLMProvider } from "../llm/provider.js";
 import type { TagStore } from "../state/tag-store.js";
 import type { EntityStore } from "../entities/types.js";
+import { stripFrontmatter } from "./frontmatter.js";
 
 export interface TopicAuthorOptions {
   provider: LLMProvider;
@@ -134,9 +135,3 @@ function humanize(tag: string): string {
     .join(" ");
 }
 
-function stripFrontmatter(md: string): string {
-  if (!md.startsWith("---")) return md;
-  const end = md.indexOf("\n---", 3);
-  if (end === -1) return md;
-  return md.slice(end + 4).replace(/^\n+/, "");
-}

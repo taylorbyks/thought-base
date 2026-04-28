@@ -23,6 +23,7 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "fastest-levenshtein": "^1.0.16",
     "mammoth": "^1.12.0",
+    "marked": "^18.0.2",
     "openai": "^6.34.0",
     "pdf-parse": "^2.4.5",
     "tsx": "^4.19.2",
