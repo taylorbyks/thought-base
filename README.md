@@ -12,7 +12,7 @@ The wiki lives inside your project at `.thoughtbase/`. You can commit it, ignore
 ## Install
 
 ```sh
-curl -fsSL https://github.com/taylorbyks/thought-base/releases/latest/download/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/taylorbyks/thought-base/main/install.sh | sh
 ```
 
 The installer:

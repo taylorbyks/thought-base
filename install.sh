@@ -1,7 +1,12 @@
 #!/bin/sh
 # ThoughtBase installer.
 # Usage:
-#   curl -fsSL https://github.com/taylorbyks/thought-base/releases/latest/download/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/taylorbyks/thought-base/main/install.sh | sh
+#
+# On a fresh Mac, the installer also detects + installs missing prereqs
+# (git, Node ≥20) via Homebrew when available. If Homebrew isn't installed,
+# the installer points at the official install command instead of failing
+# silently.
 #
 # Env overrides:
 #   THOUGHTBASE_REPO  git URL or local path to clone from (default: canonical GitHub)
@@ -41,13 +46,52 @@ say "${DIM}  install: $THOUGHTBASE_DIR${RESET}"
 say "${DIM}  bin:     $THOUGHTBASE_BIN${RESET}"
 say ""
 
-command -v git  >/dev/null 2>&1 || die "git is required. Install it and re-run."
-command -v node >/dev/null 2>&1 || die "Node.js >=20 is required. https://nodejs.org"
-command -v npm  >/dev/null 2>&1 || die "npm is required (ships with Node.js)."
+# Detect platform + Homebrew. We prefer brew on macOS because it lands
+# everything in the user's prefix (no sudo, no GUI prompts mid-install).
+OS=$(uname -s 2>/dev/null || echo unknown)
+HAS_BREW=0
+command -v brew >/dev/null 2>&1 && HAS_BREW=1
 
-NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
-[ "$NODE_MAJOR" -ge 20 ] || die "Node >=20 required (found $(node --version))."
+# install_via_brew <pkg> <human-name> <home-url>
+install_via_brew() {
+  pkg="$1"; human="$2"; url="$3"
+  if [ "$HAS_BREW" -eq 1 ]; then
+    step "installing $human via Homebrew"
+    brew install "$pkg" >/dev/null 2>&1 \
+      && ok "$human installed" \
+      || die "brew install $pkg failed. Install $human manually: $url"
+  else
+    die "$human is required and Homebrew is not installed.
+  on macOS:    /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"
+  then re-run this installer.
+  alternative: install $human directly from $url"
+  fi
+}
 
+# git — on a fresh Mac the binary triggers Xcode CLT prompt; we install it
+# via brew when possible to avoid the GUI dialog mid-script.
+if ! command -v git >/dev/null 2>&1; then
+  warn "git not found"
+  install_via_brew git "Git" "https://git-scm.com"
+fi
+
+# Node + npm. We require Node ≥20.
+need_node=0
+if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+  need_node=1
+else
+  NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+  if [ "$NODE_MAJOR" -lt 20 ]; then
+    warn "Node $(node --version) is too old (need >=20)"
+    need_node=1
+  fi
+fi
+if [ "$need_node" -eq 1 ]; then
+  install_via_brew node "Node.js (>=20)" "https://nodejs.org"
+fi
+
+# claude CLI — soft prereq. Without it `tb build` and `tb ask` fail at
+# call-time, but install can finish so the user can come back later.
 if ! command -v claude >/dev/null 2>&1; then
   warn "claude CLI not found — ThoughtBase needs it for LLM calls."
   warn "  install: https://claude.com/claude-code"
