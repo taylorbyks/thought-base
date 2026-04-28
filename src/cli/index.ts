@@ -69,7 +69,7 @@ async function main(): Promise<void> {
       case "version":
       case "--version":
       case "-v":
-        console.log("thoughtbase cli v0.0.1");
+        console.log("thoughtbase cli v0.0.2");
         break;
       case undefined:
       case "help":
