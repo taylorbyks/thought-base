@@ -22,3 +22,4 @@ coverage/
 release/
 *.app/
 dist/
+.thoughtbase/
