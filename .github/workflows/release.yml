@@ -21,9 +21,10 @@ jobs:
           - os: macos-latest    # Apple Silicon
             target: darwin-arm64
             bun_target: bun-darwin-arm64
-          - os: macos-13        # Intel macs (last GHA runner with x86_64)
-            target: darwin-x64
-            bun_target: bun-darwin-x64
+          # Intel-mac (macos-13) runners frequently queue >24h and timeout,
+          # which blocks the release job because `needs: build` requires every
+          # matrix entry. Drop until GitHub-hosted x86_64 mac availability
+          # improves; users on Intel macs can build from source.
           - os: ubuntu-latest
             target: linux-x64
             bun_target: bun-linux-x64-modern
