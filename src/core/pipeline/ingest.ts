@@ -17,6 +17,7 @@ export interface IngestServiceOptions {
   /** Optional — when provided, chunk-level tags are recorded per touched entity. */
   tagStore?: TagStore;
   indexEverything?: boolean;
+  includeCode?: boolean;
   maxFileBytes?: number;
   /**
    * If the parsed text exceeds this many characters (~4 chars/token), fall
@@ -57,7 +58,11 @@ export class IngestService {
     const s = await stat(sourceFile);
     const filtered = shouldIndex(
       { path: sourceFile, sizeBytes: s.size },
-      { indexEverything: this.opts.indexEverything ?? false, maxBytes },
+      {
+        indexEverything: this.opts.indexEverything ?? false,
+        includeCode: this.opts.includeCode ?? false,
+        maxBytes,
+      },
     );
     if (!filtered.ok) return { skipped: filtered.reason };
 

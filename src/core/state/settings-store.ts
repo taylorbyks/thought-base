@@ -7,12 +7,15 @@ export interface Settings {
   maxFileBytes?: number;
   /** Disable the whitelist — ingest every file under the source dir. */
   indexEverything?: boolean;
+  /** Add common source-code extensions (.py, .ts, .go, ...) to the whitelist. */
+  includeCode?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   claudeExtraArgs: [],
   maxFileBytes: 10 * 1024 * 1024,
   indexEverything: false,
+  includeCode: false,
 };
 
 export class SettingsStore {

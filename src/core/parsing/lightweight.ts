@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import type { DocumentFormat, DocumentParser, ParsedDocument } from "./parser.js";
 import { sanitizeText } from "./sanitize.js";
+import { CODE_EXTENSIONS } from "../fs/filter.js";
 
 type PDFParseCtor = new (opts: { data: Uint8Array; verbosity?: number }) => {
   getText(): Promise<{ pages: { text: string; num: number }[] }>;
@@ -53,6 +54,7 @@ const EXT_TO_FORMAT: Record<string, DocumentFormat> = {
   ".docx": "docx",
   ".epub": "epub",
   ".org": "org",
+  ...Object.fromEntries(CODE_EXTENSIONS.map((ext) => [ext, "plain" as DocumentFormat])),
 };
 
 export class LightweightParser implements DocumentParser {

@@ -14,6 +14,33 @@ export const DEFAULT_WHITELIST: readonly string[] = [
   ".org",
 ];
 
+export const CODE_EXTENSIONS: readonly string[] = [
+  ".py",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".go",
+  ".rs",
+  ".java",
+  ".rb",
+  ".c",
+  ".h",
+  ".cpp",
+  ".hpp",
+  ".cs",
+  ".swift",
+  ".kt",
+  ".scala",
+  ".php",
+  ".sh",
+  ".sql",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".json",
+];
+
 export const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 
 const EXCLUDED_SEGMENTS: readonly string[] = [
@@ -29,7 +56,15 @@ const EXCLUDED_SEGMENTS: readonly string[] = [
   ".next",
   ".cache",
   "target",
+  "htmlcov",
+  "coverage",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".tox",
+  ".eggs",
 ];
+
+const EXCLUDED_SEGMENT_SUFFIXES: readonly string[] = [".egg-info"];
 
 export interface ShouldIndexInput {
   path: string;
@@ -40,6 +75,7 @@ export interface ShouldIndexOptions {
   whitelist?: readonly string[];
   maxBytes?: number;
   indexEverything?: boolean;
+  includeCode?: boolean;
 }
 
 export type FilterReason =
@@ -58,11 +94,17 @@ export function shouldIndex(
   if (opts.indexEverything) return { ok: true };
 
   const segments = input.path.split(sep);
-  if (segments.some((s) => EXCLUDED_SEGMENTS.includes(s))) {
+  const isExcluded = segments.some(
+    (s) =>
+      EXCLUDED_SEGMENTS.includes(s) ||
+      EXCLUDED_SEGMENT_SUFFIXES.some((suffix) => s.endsWith(suffix)),
+  );
+  if (isExcluded) {
     return { ok: false, reason: "excluded-directory" };
   }
 
-  const whitelist = opts.whitelist ?? DEFAULT_WHITELIST;
+  const baseWhitelist = opts.whitelist ?? DEFAULT_WHITELIST;
+  const whitelist = opts.includeCode ? [...baseWhitelist, ...CODE_EXTENSIONS] : baseWhitelist;
   const ext = extname(input.path).toLowerCase();
   if (!whitelist.includes(ext)) return { ok: false, reason: "extension-not-whitelisted" };
 

@@ -28,6 +28,25 @@ describe("LightweightParser", () => {
     expect(doc.producedBy).toBe("lightweight");
   });
 
+  it("parses source code files like .py and .ts as plain text", async () => {
+    const py = join(dir, "main.py");
+    await writeFile(py, "def hello():\n    return 'world'\n", "utf8");
+    const ts = join(dir, "app.ts");
+    await writeFile(ts, "export const x = 1;\n", "utf8");
+
+    const parser = new LightweightParser();
+    expect(parser.supports(py)).toBe(true);
+    expect(parser.supports(ts)).toBe(true);
+
+    const pyDoc = await parser.parse(py);
+    expect(pyDoc.format).toBe("plain");
+    expect(pyDoc.text).toContain("def hello");
+
+    const tsDoc = await parser.parse(ts);
+    expect(tsDoc.format).toBe("plain");
+    expect(tsDoc.text).toContain("export const x");
+  });
+
   it("does not claim support for unknown extensions", () => {
     const parser = new LightweightParser();
     expect(parser.supports("/tmp/mystery.xyz")).toBe(false);

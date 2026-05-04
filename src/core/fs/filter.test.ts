@@ -47,6 +47,33 @@ describe("shouldIndex", () => {
     ).toEqual({ ok: false, reason: "too-large" });
   });
 
+  it("excludes coverage and build artifact directories", () => {
+    for (const dir of ["htmlcov", "coverage", ".pytest_cache", ".mypy_cache", ".tox", ".eggs"]) {
+      expect(shouldIndex({ path: `/repo/${dir}/x.html`, sizeBytes: 10 })).toEqual({
+        ok: false,
+        reason: "excluded-directory",
+      });
+    }
+  });
+
+  it("excludes *.egg-info directories by suffix match", () => {
+    expect(
+      shouldIndex({ path: "/repo/customer_manager_service.egg-info/PKG-INFO", sizeBytes: 100 }),
+    ).toEqual({ ok: false, reason: "excluded-directory" });
+    expect(
+      shouldIndex({ path: "/repo/foo.egg-info/SOURCES.txt", sizeBytes: 100 }),
+    ).toEqual({ ok: false, reason: "excluded-directory" });
+  });
+
+  it("includeCode: true allows source code extensions like .py and .ts", () => {
+    expect(
+      shouldIndex({ path: "/repo/main.py", sizeBytes: 1_000 }, { includeCode: true }),
+    ).toEqual({ ok: true });
+    expect(
+      shouldIndex({ path: "/repo/app.ts", sizeBytes: 1_000 }, { includeCode: true }),
+    ).toEqual({ ok: true });
+  });
+
   it("has the v1 whitelist and size cap constants", () => {
     // Contract test: surface the defaults so callers can display them in the dry-run modal.
     expect(DEFAULT_WHITELIST).toEqual(

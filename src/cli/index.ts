@@ -99,6 +99,7 @@ Usage:
 
     --no-graph               Skip the graphify visualization step.
     --index-everything       Disable the extension whitelist.
+    --include-code           Add common source-code extensions (.py, .ts, .go, ...).
   tb ask <question>          Ask your vault. Markdown to stdout; save path to stderr.
   tb search <query>          Full-text search the wiki.
   tb read <vault-path>       Print a file from .thoughtbase/wiki/ (sandboxed).
@@ -146,6 +147,7 @@ async function cmdBuild(args: string[]): Promise<void> {
   }
   const vaultRoot = vaultForSource(sourceDir);
   const indexEverything = flags["index-everything"] === true;
+  const includeCode = flags["include-code"] === true;
   const skipGraph = flags["no-graph"] === true;
 
   // Compose providers: GLM for tier-1 JSON work if GLM_API_KEY is set,
@@ -199,6 +201,7 @@ async function cmdBuild(args: string[]): Promise<void> {
       vaultRoot,
       provider,
       indexEverything,
+      includeCode,
       onProgress: (e) => printBuildEvent(e, spinner),
     });
   } catch (err) {

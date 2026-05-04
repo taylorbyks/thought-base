@@ -27,6 +27,7 @@ export interface BuildOptions {
   parser?: DocumentParser;
   onProgress?: (evt: BuildEvent) => void;
   indexEverything?: boolean;
+  includeCode?: boolean;
 }
 
 export type BuildEvent =
@@ -81,6 +82,7 @@ export class BuildRunner {
       hashStore,
       tagStore,
       indexEverything: opts.indexEverything ?? settings.indexEverything ?? false,
+      includeCode: opts.includeCode ?? settings.includeCode ?? false,
       ...(settings.maxFileBytes !== undefined ? { maxFileBytes: settings.maxFileBytes } : {}),
     });
     const pageWriter = new WikiPageWriter({

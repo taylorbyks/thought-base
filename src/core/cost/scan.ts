@@ -19,6 +19,7 @@ export interface ScanResult {
 
 export interface ScanOptions {
   indexEverything?: boolean;
+  includeCode?: boolean;
 }
 
 const CHARS_PER_TOKEN = 4;
@@ -54,7 +55,7 @@ export async function scanFolder(
       }
       const decision = shouldIndex(
         { path: full, sizeBytes },
-        { indexEverything: opts.indexEverything ?? false },
+        { indexEverything: opts.indexEverything ?? false, includeCode: opts.includeCode ?? false },
       );
       if (decision.ok) {
         result.matchedFiles++;
